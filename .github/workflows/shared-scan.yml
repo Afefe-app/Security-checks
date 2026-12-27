@@ -64,6 +64,7 @@ jobs:
         env:
           SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
           REPO: ${{ github.repository }}
+          PERSON: ${{ github.actor }}
           RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GITLEAKS: ${{ needs.gitleaks.result }}
           SEMGREP: ${{ needs.semgrep.result }}
@@ -71,5 +72,5 @@ jobs:
         run: |
           if [ -z "$SLACK_WEBHOOK" ]; then echo "No Slack address set"; exit 0; fi
           curl -fsS -H "Content-Type: application/json" \
-            --data "{\"text\":\"Security scan needs a look: $REPO\nGitleaks: $GITLEAKS\nSemgrep: $SEMGREP\nTrivy: $TRIVY\n$RUN_LINK\"}" \
+            --data "{\"text\":\"Security scan needs a look: $REPO\nPushed by: $PERSON\nGitleaks: $GITLEAKS\nSemgrep: $SEMGREP\nTrivy: $TRIVY\n$RUN_LINK\"}" \
             "$SLACK_WEBHOOK"
