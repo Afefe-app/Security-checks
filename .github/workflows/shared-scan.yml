@@ -2,6 +2,9 @@ name: Shared security scan
 on:
   push:
   workflow_call:
+    secrets:
+      SLACK_WEBHOOK:
+        required: false
 permissions:
   contents: read
 jobs:
@@ -22,3 +25,51 @@ jobs:
       - name: Scan the whole history
         run: |
           "$RUNNER_TEMP/gitleaks" git --verbose --redact .
+
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Semgrep
+        run: pipx install semgrep==1.189.0
+      - name: Scan our own code
+        run: semgrep scan --config p/default --metrics=off .
+
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download and verify Trivy
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy_0.77.0_Linux-64bit.tar.gz" | sha256sum --check
+          tar -xzf trivy_0.77.0_Linux-64bit.tar.gz trivy
+      - name: Scan libraries and settings
+        run: |
+          "$RUNNER_TEMP/trivy" fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed .
+
+  alert:
+    needs: [gitleaks, semgrep, trivy]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tell Slack
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+          REPO: ${{ github.repository }}
+          RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GITLEAKS: ${{ needs.gitleaks.result }}
+          SEMGREP: ${{ needs.semgrep.result }}
+          TRIVY: ${{ needs.trivy.result }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK" ]; then echo "No Slack address set"; exit 0; fi
+          curl -fsS -H "Content-Type: application/json" \
+            --data "{\"text\":\"Security scan needs a look: $REPO\nGitleaks: $GITLEAKS\nSemgrep: $SEMGREP\nTrivy: $TRIVY\n$RUN_LINK\"}" \
+            "$SLACK_WEBHOOK"
